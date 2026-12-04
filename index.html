@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pong</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #101820;
+      color: #f2f5f7;
+      font-family: system-ui, sans-serif;
+    }
+
+    main {
+      width: min(800px, 94vw);
+      text-align: center;
+    }
+
+    h1 { margin: 0 0 12px; }
+
+    .scoreboard {
+      display: flex;
+      justify-content: space-around;
+      margin-bottom: 12px;
+      font-size: 1.25rem;
+    }
+
+    #reset-button {
+      margin-bottom: 12px;
+      padding: 8px 16px;
+      border: 0;
+      border-radius: 6px;
+      background: #f2f5f7;
+      color: #101820;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    #reset-button:hover {
+      background: #b7c3ca;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 2px solid #f2f5f7;
+      background: #071116;
+      touch-action: none;
+    }
+
+    p { color: #b7c3ca; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pong</h1>
+    <div class="scoreboard" aria-live="polite">
+      <span>You: <strong id="player-score">0</strong></span>
+      <span>Computer: <strong id="computer-score">0</strong></span>
+    </div>
+    <button id="reset-button" type="button">重置遊戲</button>
+    <canvas id="game" width="800" height="500" aria-label="Pong game">
+      Your browser does not support the canvas element.
+    </canvas>
+    <p>Move your mouse over the game or use the ↑ and ↓ arrow keys.</p>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const playerScoreEl = document.getElementById("player-score");
+    const computerScoreEl = document.getElementById("computer-score");
+    const resetButton = document.getElementById("reset-button");
+
+    const WIDTH = canvas.width;
+    const HEIGHT = canvas.height;
+    const PADDLE_WIDTH = 12;
+    const PADDLE_HEIGHT = 90;
+    const BALL_SIZE = 12;
+    const PLAYER_SPEED = 420;
+    const COMPUTER_SPEED = 330;
+
+    const player = { x: 24, y: (HEIGHT - PADDLE_HEIGHT) / 2, score: 0 };
+    const computer = {
+      x: WIDTH - 24 - PADDLE_WIDTH,
+      y: (HEIGHT - PADDLE_HEIGHT) / 2,
+      score: 0
+    };
+    const ball = { x: WIDTH / 2, y: HEIGHT / 2, vx: 300, vy: 160 };
+
+    const keys = new Set();
+    let lastTime = 0;
+
+    function resetBall(direction) {
+      ball.x = WIDTH / 2 - BALL_SIZE / 2;
+      ball.y = HEIGHT / 2 - BALL_SIZE / 2;
+      ball.vx = 300 * direction;
+      ball.vy = (Math.random() * 240 - 120) || 100;
+    }
+
+    function resetGame() {
+      player.score = 0;
+      computer.score = 0;
+      playerScoreEl.textContent = "0";
+      computerScoreEl.textContent = "0";
+
+      player.y = (HEIGHT - PADDLE_HEIGHT) / 2;
+      computer.y = (HEIGHT - PADDLE_HEIGHT) / 2;
+      keys.clear();
+
+      resetBall(1);
+    }
+
+    resetButton.addEventListener("click", resetGame);
+
+    function movePlayerTo(y) {
+      player.y = Math.max(0, Math.min(HEIGHT - PADDLE_HEIGHT, y));
+    }
+
+    canvas.addEventListener("pointermove", (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleY = HEIGHT / rect.height;
+      const pointerY = (event.clientY - rect.top) * scaleY;
+      movePlayerTo(pointerY - PADDLE_HEIGHT / 2);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        keys.add(event.key);
+      }
+    });
+
+    window.addEventListener("keyup", (event) => keys.delete(event.key));
+    window.addEventListener("blur", () => keys.clear());
+
+    function overlapsPaddle(paddle) {
+      return (
+        ball.y + BALL_SIZE > paddle.y &&
+        ball.y < paddle.y + PADDLE_HEIGHT
+      );
+    }
+
+    function update(delta) {
+      if (keys.has("ArrowUp")) movePlayerTo(player.y - PLAYER_SPEED * delta);
+      if (keys.has("ArrowDown")) movePlayerTo(player.y + PLAYER_SPEED * delta);
+
+      // The computer tracks the ball, but moves at a limited speed.
+      const computerCenter = computer.y + PADDLE_HEIGHT / 2;
+      const ballCenter = ball.y + BALL_SIZE / 2;
+      const difference = ballCenter - computerCenter;
+      const step = Math.sign(difference) * COMPUTER_SPEED * delta;
+      computer.y += Math.abs(difference) < Math.abs(step) ? difference : step;
+      computer.y = Math.max(0, Math.min(HEIGHT - PADDLE_HEIGHT, computer.y));
+
+      const previousX = ball.x;
+      ball.x += ball.vx * delta;
+      ball.y += ball.vy * delta;
+
+      // Bounce off the top and bottom walls.
+      if (ball.y <= 0) {
+        ball.y = 0;
+        ball.vy = Math.abs(ball.vy);
+      } else if (ball.y + BALL_SIZE >= HEIGHT) {
+        ball.y = HEIGHT - BALL_SIZE;
+        ball.vy = -Math.abs(ball.vy);
+      }
+
+      // Paddle collisions: only bounce when the ball is moving toward a paddle.
+      if (
+        ball.vx < 0 &&
+        previousX >= player.x + PADDLE_WIDTH &&
+        ball.x <= player.x + PADDLE_WIDTH &&
+        overlapsPaddle(player)
+      ) {
+        ball.x = player.x + PADDLE_WIDTH;
+        ball.vx = Math.abs(ball.vx) * 1.05;
+        ball.vy += ((ball.y + BALL_SIZE / 2) - (player.y + PADDLE_HEIGHT / 2)) * 4;
+      }
+
+      if (
+        ball.vx > 0 &&
+        previousX + BALL_SIZE <= computer.x &&
+        ball.x + BALL_SIZE >= computer.x &&
+        overlapsPaddle(computer)
+      ) {
+        ball.x = computer.x - BALL_SIZE;
+        ball.vx = -Math.abs(ball.vx) * 1.05;
+        ball.vy += ((ball.y + BALL_SIZE / 2) - (computer.y + PADDLE_HEIGHT / 2)) * 4;
+      }
+
+      // A point is scored when the ball passes either paddle.
+      if (ball.x + BALL_SIZE < 0) {
+        computer.score++;
+        computerScoreEl.textContent = computer.score;
+        resetBall(-1);
+      } else if (ball.x > WIDTH) {
+        player.score++;
+        playerScoreEl.textContent = player.score;
+        resetBall(1);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+      // Dashed center line.
+      ctx.setLineDash([10, 12]);
+      ctx.strokeStyle = "#52616b";
+      ctx.beginPath();
+      ctx.moveTo(WIDTH / 2, 0);
+      ctx.lineTo(WIDTH / 2, HEIGHT);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#f2f5f7";
+      ctx.fillRect(player.x, player.y, PADDLE_WIDTH, PADDLE_HEIGHT);
+      ctx.fillRect(computer.x, computer.y, PADDLE_WIDTH, PADDLE_HEIGHT);
+      ctx.fillRect(ball.x, ball.y, BALL_SIZE, BALL_SIZE);
+    }
+
+    function frame(timestamp) {
+      const delta = Math.min((timestamp - lastTime) / 1000 || 0, 0.03);
+      lastTime = timestamp;
+      update(delta);
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
